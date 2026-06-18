@@ -1,0 +1,9 @@
+{
+  "query": "CREATE TABLE `beta_signups` (\n\t`id` int AUTO_INCREMENT NOT NULL,\n\t`name` varchar(255) NOT NULL,\n\t`email` varchar(320) NOT NULL,\n\t`layoutType` enum('dc','dcc','hybrid') NOT NULL,\n\t`hardware` text,\n\t`experienceLevel` enum('beginner','intermediate','advanced') NOT NULL,\n\t`createdAt` timestamp NOT NULL DEFAULT (now()),\n\tCONSTRAINT `beta_signups_id` PRIMARY KEY(`id`)\n);",
+  "command": "mysql --batch --raw --column-names --default-character-set=utf8mb4 --host gateway06.us-east-1.prod.aws.tidbcloud.com --port 4000 --user 2pWQJU3eVL8xadN.root --database eBYZXCxAckMjRTxgnDD48w --execute CREATE TABLE `beta_signups` (\n\t`id` int AUTO_INCREMENT NOT NULL,\n\t`name` varchar(255) NOT NULL,\n\t`email` varchar(320) NOT NULL,\n\t`layoutType` enum('dc','dcc','hybrid') NOT NULL,\n\t`hardware` text,\n\t`experienceLevel` enum('beginner','intermediate','advanced') NOT NULL,\n\t`createdAt` timestamp NOT NULL DEFAULT (now()),\n\tCONSTRAINT `beta_signups_id` PRIMARY KEY(`id`)\n);",
+  "rows": [],
+  "messages": [],
+  "stdout": "",
+  "stderr": "",
+  "execution_time_ms": 1224
+}

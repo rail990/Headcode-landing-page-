@@ -1,0 +1,1 @@
+ALTER TABLE `beta_signups` ADD CONSTRAINT `beta_signups_email_unique` UNIQUE(`email`);
