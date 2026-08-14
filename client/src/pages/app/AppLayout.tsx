@@ -20,6 +20,7 @@ import {
   GitBranch,
   Gauge,
   Gamepad2,
+  Wrench,
 } from "lucide-react";
 import { useLocation, useParams } from "wouter";
 
@@ -31,6 +32,7 @@ const mainNavItems = [
 // Layout-specific nav items (shown when inside a layout)
 const layoutNavItems = [
   { icon: Map, label: "Layout Editor", pathSuffix: "" },
+  { icon: Wrench, label: "Physical Setup", pathSuffix: "/physical-setup" },
   { icon: Boxes, label: "Blocks", pathSuffix: "/blocks" },
   { icon: Signal, label: "Signals", pathSuffix: "/signals" },
   { icon: GitBranch, label: "Routes", pathSuffix: "/routes" },
@@ -64,7 +66,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Navigation */}
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {/* Main nav */}
-          {mainNavItems.map((item) => {
+          {mainNavItems.map(item => {
             const isActive = location === item.path;
             return (
               <button
@@ -90,7 +92,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   Current Layout
                 </p>
               </div>
-              {layoutNavItems.map((item) => {
+              {layoutNavItems.map(item => {
                 const fullPath = `/app/layout/${currentLayoutId}${item.pathSuffix}`;
                 const isActive = location === fullPath;
                 return (
@@ -134,13 +136,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{user?.name || "User"}</p>
-                  <p className="text-xs text-muted-foreground truncate">{user?.email || ""}</p>
+                  <p className="text-sm font-medium truncate">
+                    {user?.name || "User"}
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {user?.email || ""}
+                  </p>
                 </div>
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onClick={logout} className="text-destructive focus:text-destructive cursor-pointer">
+              <DropdownMenuItem
+                onClick={logout}
+                className="text-destructive focus:text-destructive cursor-pointer"
+              >
                 <LogOut className="mr-2 h-4 w-4" />
                 Sign out
               </DropdownMenuItem>
@@ -150,9 +159,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main content */}
-      <main className="flex-1 overflow-auto">
-        {children}
-      </main>
+      <main className="flex-1 overflow-auto">{children}</main>
     </div>
   );
 }

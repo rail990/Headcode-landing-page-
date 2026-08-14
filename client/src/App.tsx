@@ -13,6 +13,7 @@ import RouteManager from "./pages/app/RouteManager";
 import SignalManager from "./pages/app/SignalManager";
 import BlockManager from "./pages/app/BlockManager";
 import Settings from "./pages/app/Settings";
+import PhysicalLayoutSetup from "./pages/app/PhysicalLayoutSetup";
 
 function Router() {
   return (
@@ -20,6 +21,10 @@ function Router() {
       <Route path={"/"} component={Home} />
       <Route path={"/app"} component={AppDashboard} />
       <Route path={"/app/layout/:id"} component={LayoutEditor} />
+      <Route
+        path={"/app/layout/:id/physical-setup"}
+        component={PhysicalLayoutSetup}
+      />
       <Route path={"/app/layout/:id/locos"} component={LocoRoster} />
       <Route path={"/app/layout/:id/control"} component={ControlPanel} />
       <Route path={"/app/layout/:id/routes"} component={RouteManager} />
