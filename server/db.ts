@@ -9,7 +9,7 @@ import {
   signals, InsertSignal,
   points, InsertPoint,
   routes, InsertRoute,
-  locos, InsertLoco,
+  locos, InsertLoco, locomotiveOperationalStates,
 } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
@@ -168,6 +168,13 @@ export async function getTracksByLayoutId(layoutId: number) {
   return db.select().from(tracks).where(eq(tracks.layoutId, layoutId));
 }
 
+export async function getTrackById(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db.select().from(tracks).where(eq(tracks.id, id)).limit(1);
+  return result[0] ?? null;
+}
+
 export async function updateTrack(id: number, data: Partial<InsertTrack>) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -233,6 +240,13 @@ export async function getSignalsByLayoutId(layoutId: number) {
   return db.select().from(signals).where(eq(signals.layoutId, layoutId));
 }
 
+export async function getSignalById(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db.select().from(signals).where(eq(signals.id, id)).limit(1);
+  return result[0] ?? null;
+}
+
 export async function updateSignal(id: number, data: Partial<InsertSignal>) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -257,6 +271,13 @@ export async function getPointsByLayoutId(layoutId: number) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   return db.select().from(points).where(eq(points.layoutId, layoutId));
+}
+
+export async function getPointById(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db.select().from(points).where(eq(points.id, id)).limit(1);
+  return result[0] ?? null;
 }
 
 export async function updatePoint(id: number, data: Partial<InsertPoint>) {
@@ -318,10 +339,45 @@ export async function getLocosByLayoutId(layoutId: number) {
   return db.select().from(locos).where(eq(locos.layoutId, layoutId));
 }
 
+export async function getLocoById(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db.select().from(locos).where(eq(locos.id, id)).limit(1);
+  return result[0] ?? null;
+}
+
 export async function updateLoco(id: number, data: Partial<InsertLoco>) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   return db.update(locos).set(data).where(eq(locos.id, id));
+}
+
+export async function setLocomotiveCommandedState(id: number, speed: number, direction?: "forward" | "reverse") {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const current = await getLocoById(id);
+  if (!current) throw new Error("Locomotive not found");
+  const commandedDirection = direction ?? current.direction ?? "forward";
+  await db.transaction(async tx => {
+    await tx.update(locos).set({ currentSpeed: speed, direction: commandedDirection }).where(eq(locos.id, id));
+    await tx.insert(locomotiveOperationalStates).values({
+      locomotiveId: id, commandedSpeed: speed, commandedDirection, quality: "unknown",
+    }).onDuplicateKeyUpdate({ set: { commandedSpeed: speed, commandedDirection, quality: "unknown", observedSpeed: null, observedAt: null } });
+  });
+}
+
+export async function stopAllLocomotives(layoutId: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const layoutLocos = await getLocosByLayoutId(layoutId);
+  await db.transaction(async tx => {
+    await tx.update(locos).set({ currentSpeed: 0 }).where(eq(locos.layoutId, layoutId));
+    for (const loco of layoutLocos) {
+      await tx.insert(locomotiveOperationalStates).values({
+        locomotiveId: loco.id, commandedSpeed: 0, commandedDirection: loco.direction ?? "forward", quality: "unknown",
+      }).onDuplicateKeyUpdate({ set: { commandedSpeed: 0, quality: "unknown", observedSpeed: null, observedAt: null } });
+    }
+  });
 }
 
 export async function deleteLoco(id: number) {

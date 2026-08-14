@@ -28,8 +28,8 @@ export default function RouteManager() {
 
   // Point/signal sequence state for editing
   const [selectedBlocks, setSelectedBlocks] = useState<number[]>([]);
-  const [pointSettings, setPointSettings] = useState<{ pointId: number; position: string }[]>([]);
-  const [signalSettings, setSignalSettings] = useState<{ signalId: number; aspect: string }[]>([]);
+  const [pointSettings, setPointSettings] = useState<{ pointId: number; position: "normal" | "reverse" }[]>([]);
+  const [signalSettings, setSignalSettings] = useState<{ signalId: number; aspect: "red" | "yellow" | "double_yellow" | "green" }[]>([]);
 
   const layoutQuery = trpc.layouts.get.useQuery({ id: layoutId }, { enabled: !!user && layoutId > 0 });
   const routesQuery = trpc.routes.list.useQuery({ layoutId }, { enabled: !!user && layoutId > 0 });
@@ -81,7 +81,7 @@ export default function RouteManager() {
     );
   };
 
-  const updatePointSetting = (pointId: number, position: string) => {
+  const updatePointSetting = (pointId: number, position: "normal" | "reverse") => {
     setPointSettings((prev) => {
       const existing = prev.findIndex((p) => p.pointId === pointId);
       if (existing >= 0) {
@@ -97,7 +97,7 @@ export default function RouteManager() {
     setPointSettings((prev) => prev.filter((p) => p.pointId !== pointId));
   };
 
-  const updateSignalSetting = (signalId: number, aspect: string) => {
+  const updateSignalSetting = (signalId: number, aspect: "red" | "yellow" | "double_yellow" | "green") => {
     setSignalSettings((prev) => {
       const existing = prev.findIndex((s) => s.signalId === signalId);
       if (existing >= 0) {
@@ -203,7 +203,7 @@ export default function RouteManager() {
                     value={setting?.position || "none"}
                     onValueChange={(v) => {
                       if (v === "none") removePointSetting(point.id);
-                      else updatePointSetting(point.id, v);
+                      else updatePointSetting(point.id, v as "normal" | "reverse");
                     }}
                   >
                     <SelectTrigger className="w-28 h-8 text-xs">
@@ -242,7 +242,7 @@ export default function RouteManager() {
                     value={setting?.aspect || "none"}
                     onValueChange={(v) => {
                       if (v === "none") removeSignalSetting(signal.id);
-                      else updateSignalSetting(signal.id, v);
+                      else updateSignalSetting(signal.id, v as "red" | "yellow" | "double_yellow" | "green");
                     }}
                   >
                     <SelectTrigger className="w-28 h-8 text-xs">

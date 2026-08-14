@@ -16,6 +16,11 @@ import {
 import { notifyOwner } from "./_core/notification";
 import { checkRateLimit, getClientIp, checkSubmissionTiming } from "./rateLimit";
 import { z } from "zod";
+import { requireOwnedLayout, requireOwnedResource, requireResourcesInLayout } from "./application/authorization";
+import { controlService } from "./application/defaultControlService";
+
+const pointRequirementSchema = z.object({ pointId: z.number().int().positive(), position: z.enum(["normal", "reverse"]) });
+const signalRequirementSchema = z.object({ signalId: z.number().int().positive(), aspect: z.enum(["red", "yellow", "double_yellow", "green"]) });
 
 export const appRouter = router({
   system: systemRouter,
@@ -112,7 +117,7 @@ export const appRouter = router({
         description: z.string().optional(),
         mode: z.enum(["dc", "dcc", "hybrid"]).optional(),
         gauge: z.string().max(20).optional(),
-        canvasState: z.any().optional(),
+        canvasState: z.unknown().optional(),
       }))
       .mutation(async ({ input, ctx }) => {
         const { id, ...data } = input;
@@ -132,7 +137,8 @@ export const appRouter = router({
   tracks: router({
     list: protectedProcedure
       .input(z.object({ layoutId: z.number() }))
-      .query(async ({ input }) => {
+      .query(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         return getTracksByLayoutId(input.layoutId);
       }),
 
@@ -144,9 +150,10 @@ export const appRouter = router({
         y: z.number(),
         rotation: z.number().optional(),
         blockId: z.number().nullable().optional(),
-        connections: z.any().optional(),
+        connections: z.unknown().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireResourcesInLayout(ctx.user.id, input.layoutId, { block: input.blockId ? [input.blockId] : [] });
         await createTrack({ ...input, rotation: input.rotation ?? 0, blockId: input.blockId ?? null, connections: input.connections ?? null });
         return { success: true };
       }),
@@ -158,9 +165,11 @@ export const appRouter = router({
         y: z.number().optional(),
         rotation: z.number().optional(),
         blockId: z.number().nullable().optional(),
-        connections: z.any().optional(),
+        connections: z.unknown().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        const track = await requireOwnedResource(ctx.user.id, "track", input.id);
+        await requireResourcesInLayout(ctx.user.id, track.layoutId, { block: input.blockId ? [input.blockId] : [] });
         const { id, ...data } = input;
         await updateTrack(id, data);
         return { success: true };
@@ -168,14 +177,16 @@ export const appRouter = router({
 
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "track", input.id);
         await deleteTrack(input.id);
         return { success: true };
       }),
 
     deleteAll: protectedProcedure
       .input(z.object({ layoutId: z.number() }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         await deleteTracksByLayoutId(input.layoutId);
         return { success: true };
       }),
@@ -185,13 +196,15 @@ export const appRouter = router({
   blocks: router({
     list: protectedProcedure
       .input(z.object({ layoutId: z.number() }))
-      .query(async ({ input }) => {
+      .query(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         return getBlocksByLayoutId(input.layoutId);
       }),
 
     get: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .query(async ({ input }) => {
+      .query(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "block", input.id);
         const block = await getBlockById(input.id);
         if (!block) throw new TRPCError({ code: "NOT_FOUND", message: "Block not found" });
         return block;
@@ -209,7 +222,8 @@ export const appRouter = router({
         labelY: z.number().optional(),
         color: z.string().max(7).optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         await createBlock(input);
         return { success: true };
       }),
@@ -227,7 +241,8 @@ export const appRouter = router({
         labelY: z.number().optional(),
         color: z.string().max(7).optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "block", input.id);
         const { id, ...data } = input;
         await updateBlock(id, data);
         return { success: true };
@@ -235,7 +250,8 @@ export const appRouter = router({
 
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "block", input.id);
         await deleteBlock(input.id);
         return { success: true };
       }),
@@ -245,7 +261,8 @@ export const appRouter = router({
   signals: router({
     list: protectedProcedure
       .input(z.object({ layoutId: z.number() }))
-      .query(async ({ input }) => {
+      .query(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         return getSignalsByLayoutId(input.layoutId);
       }),
 
@@ -261,7 +278,8 @@ export const appRouter = router({
         autoClear: z.boolean().optional(),
         dccAddress: z.number().nullable().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireResourcesInLayout(ctx.user.id, input.layoutId, { block: input.protectsBlockId ? [input.protectsBlockId] : [] });
         await createSignal({ ...input, rotation: input.rotation ?? 0, protectsBlockId: input.protectsBlockId ?? null, dccAddress: input.dccAddress ?? null });
         return { success: true };
       }),
@@ -279,7 +297,9 @@ export const appRouter = router({
         autoClear: z.boolean().optional(),
         dccAddress: z.number().nullable().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        const signal = await requireOwnedResource(ctx.user.id, "signal", input.id);
+        await requireResourcesInLayout(ctx.user.id, signal.layoutId, { block: input.protectsBlockId ? [input.protectsBlockId] : [] });
         const { id, ...data } = input;
         await updateSignal(id, data);
         return { success: true };
@@ -287,7 +307,8 @@ export const appRouter = router({
 
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "signal", input.id);
         await deleteSignal(input.id);
         return { success: true };
       }),
@@ -297,7 +318,8 @@ export const appRouter = router({
   points: router({
     list: protectedProcedure
       .input(z.object({ layoutId: z.number() }))
-      .query(async ({ input }) => {
+      .query(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         return getPointsByLayoutId(input.layoutId);
       }),
 
@@ -311,7 +333,8 @@ export const appRouter = router({
         dccAddress: z.number().nullable().optional(),
         gpioPin: z.number().nullable().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         await createPoint({ ...input, rotation: input.rotation ?? 0, dccAddress: input.dccAddress ?? null, gpioPin: input.gpioPin ?? null });
         return { success: true };
       }),
@@ -328,7 +351,8 @@ export const appRouter = router({
         gpioPin: z.number().nullable().optional(),
         locked: z.boolean().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "point", input.id);
         const { id, ...data } = input;
         await updatePoint(id, data);
         return { success: true };
@@ -336,7 +360,8 @@ export const appRouter = router({
 
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "point", input.id);
         await deletePoint(input.id);
         return { success: true };
       }),
@@ -346,7 +371,8 @@ export const appRouter = router({
   routes: router({
     list: protectedProcedure
       .input(z.object({ layoutId: z.number() }))
-      .query(async ({ input }) => {
+      .query(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         return getRoutesByLayoutId(input.layoutId);
       }),
 
@@ -355,12 +381,17 @@ export const appRouter = router({
         layoutId: z.number(),
         name: z.string().min(1).max(100),
         description: z.string().optional(),
-        pointSequence: z.any().optional(),
-        signalSequence: z.any().optional(),
-        reservedBlocks: z.any().optional(),
+        pointSequence: z.array(pointRequirementSchema).optional(),
+        signalSequence: z.array(signalRequirementSchema).optional(),
+        reservedBlocks: z.array(z.number().int().positive()).optional(),
         color: z.string().max(7).optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireResourcesInLayout(ctx.user.id, input.layoutId, {
+          point: input.pointSequence?.map(item => item.pointId) ?? [],
+          signal: input.signalSequence?.map(item => item.signalId) ?? [],
+          block: input.reservedBlocks ?? [],
+        });
         await createRoute({ ...input, description: input.description ?? null, pointSequence: input.pointSequence ?? null, signalSequence: input.signalSequence ?? null, reservedBlocks: input.reservedBlocks ?? null });
         return { success: true };
       }),
@@ -371,12 +402,18 @@ export const appRouter = router({
         name: z.string().min(1).max(100).optional(),
         description: z.string().optional(),
         state: z.enum(["unset", "setting", "set", "locked"]).optional(),
-        pointSequence: z.any().optional(),
-        signalSequence: z.any().optional(),
-        reservedBlocks: z.any().optional(),
+        pointSequence: z.array(pointRequirementSchema).optional(),
+        signalSequence: z.array(signalRequirementSchema).optional(),
+        reservedBlocks: z.array(z.number().int().positive()).optional(),
         color: z.string().max(7).optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        const route = await requireOwnedResource(ctx.user.id, "route", input.id);
+        await requireResourcesInLayout(ctx.user.id, route.layoutId, {
+          point: input.pointSequence?.map(item => item.pointId) ?? [],
+          signal: input.signalSequence?.map(item => item.signalId) ?? [],
+          block: input.reservedBlocks ?? [],
+        });
         const { id, ...data } = input;
         await updateRoute(id, data);
         return { success: true };
@@ -384,7 +421,8 @@ export const appRouter = router({
 
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "route", input.id);
         await deleteRoute(input.id);
         return { success: true };
       }),
@@ -392,15 +430,14 @@ export const appRouter = router({
     // Set a route (change all points and signals, reserve blocks)
     setRoute: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
-        // Get the route to find its reserved blocks
-        const route = await getRouteById(input.id);
-        if (!route) throw new TRPCError({ code: "NOT_FOUND", message: "Route not found" });
+      .mutation(async ({ input, ctx }) => {
+        const route = await requireOwnedResource(ctx.user.id, "route", input.id);
 
         // Reserve blocks associated with this route
         if (route.reservedBlocks && Array.isArray(route.reservedBlocks)) {
           for (const blockId of route.reservedBlocks as number[]) {
-            const block = await getBlockById(blockId);
+            const block = await requireOwnedResource(ctx.user.id, "block", blockId);
+            if (block.layoutId !== route.layoutId) throw new TRPCError({ code: "BAD_REQUEST", message: `Block ${blockId} belongs to another layout` });
             if (block && block.state === "occupied") {
               throw new TRPCError({ code: "CONFLICT", message: `Block ${block.name} is occupied — cannot set route` });
             }
@@ -420,13 +457,14 @@ export const appRouter = router({
     // Unset a route (release blocks, return signals to red)
     unsetRoute: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
-        const route = await getRouteById(input.id);
-        if (!route) throw new TRPCError({ code: "NOT_FOUND", message: "Route not found" });
+      .mutation(async ({ input, ctx }) => {
+        const route = await requireOwnedResource(ctx.user.id, "route", input.id);
 
         // Release reserved blocks
         if (route.reservedBlocks && Array.isArray(route.reservedBlocks)) {
           for (const blockId of route.reservedBlocks as number[]) {
+            const block = await requireOwnedResource(ctx.user.id, "block", blockId);
+            if (block.layoutId !== route.layoutId) throw new TRPCError({ code: "BAD_REQUEST", message: `Block ${blockId} belongs to another layout` });
             await updateBlock(blockId, { state: "clear" });
           }
         }
@@ -440,7 +478,8 @@ export const appRouter = router({
   locos: router({
     list: protectedProcedure
       .input(z.object({ layoutId: z.number() }))
-      .query(async ({ input }) => {
+      .query(async ({ input, ctx }) => {
+        await requireOwnedLayout(ctx.user.id, input.layoutId);
         return getLocosByLayoutId(input.layoutId);
       }),
 
@@ -455,10 +494,11 @@ export const appRouter = router({
         manufacturer: z.string().max(100).optional(),
         model: z.string().max(100).optional(),
         imageUrl: z.string().optional(),
-        functions: z.any().optional(),
+        functions: z.record(z.string(), z.string()).optional(),
         notes: z.string().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireResourcesInLayout(ctx.user.id, input.layoutId, { block: input.dcBlockId ? [input.dcBlockId] : [] });
         await createLoco({
           ...input,
           dccAddress: input.dccAddress ?? null,
@@ -487,10 +527,14 @@ export const appRouter = router({
         manufacturer: z.string().max(100).optional(),
         model: z.string().max(100).optional(),
         imageUrl: z.string().optional(),
-        functions: z.any().optional(),
+        functions: z.record(z.string(), z.string()).optional(),
         notes: z.string().optional(),
       }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        const loco = await requireOwnedResource(ctx.user.id, "locomotive", input.id);
+        await requireResourcesInLayout(ctx.user.id, loco.layoutId, {
+          block: [input.dcBlockId, input.currentBlockId].filter((id): id is number => typeof id === "number"),
+        });
         const { id, ...data } = input;
         await updateLoco(id, data);
         return { success: true };
@@ -498,7 +542,8 @@ export const appRouter = router({
 
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
-      .mutation(async ({ input }) => {
+      .mutation(async ({ input, ctx }) => {
+        await requireOwnedResource(ctx.user.id, "locomotive", input.id);
         await deleteLoco(input.id);
         return { success: true };
       }),
@@ -510,23 +555,22 @@ export const appRouter = router({
         speed: z.number().min(0).max(128),
         direction: z.enum(["forward", "reverse"]).optional(),
       }))
-      .mutation(async ({ input }) => {
-        // TODO: When hardware is connected, send DCC/DC speed command to Pi
-        const data: any = { currentSpeed: input.speed };
-        if (input.direction) data.direction = input.direction;
-        await updateLoco(input.id, data);
+      .mutation(async ({ input, ctx }) => {
+        const loco = await requireOwnedResource(ctx.user.id, "locomotive", input.id);
+        await controlService.execute({
+          type: "set_locomotive_speed", layoutId: loco.layoutId, locomotiveId: input.id,
+          speed: input.speed, direction: input.direction,
+        }, { userId: ctx.user.id, requestedAt: new Date() });
         return { success: true };
       }),
 
     // Emergency stop (all locos on a layout)
     emergencyStop: protectedProcedure
       .input(z.object({ layoutId: z.number() }))
-      .mutation(async ({ input }) => {
-        // TODO: When hardware is connected, send emergency stop to Pi
-        const allLocos = await getLocosByLayoutId(input.layoutId);
-        for (const loco of allLocos) {
-          await updateLoco(loco.id, { currentSpeed: 0 });
-        }
+      .mutation(async ({ input, ctx }) => {
+        await controlService.execute({ type: "emergency_stop", layoutId: input.layoutId, reason: "Operator emergency stop" }, {
+          userId: ctx.user.id, requestedAt: new Date(),
+        });
         return { success: true };
       }),
   }),

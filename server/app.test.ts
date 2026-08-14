@@ -16,6 +16,7 @@ vi.mock("./db", () => ({
   updateLayout: vi.fn().mockResolvedValue(undefined),
   deleteLayout: vi.fn().mockResolvedValue(undefined),
   createTrack: vi.fn().mockResolvedValue(undefined),
+  getTrackById: vi.fn().mockResolvedValue({ id: 1, layoutId: 1 }),
   getTracksByLayoutId: vi.fn().mockResolvedValue([
     { id: 1, layoutId: 1, type: "straight", x: 100, y: 100, rotation: 0, blockId: null, connections: null, createdAt: new Date(), updatedAt: new Date() },
   ]),
@@ -32,12 +33,14 @@ vi.mock("./db", () => ({
   updateBlock: vi.fn().mockResolvedValue(undefined),
   deleteBlock: vi.fn().mockResolvedValue(undefined),
   createSignal: vi.fn().mockResolvedValue(undefined),
+  getSignalById: vi.fn().mockResolvedValue({ id: 1, layoutId: 1 }),
   getSignalsByLayoutId: vi.fn().mockResolvedValue([
     { id: 1, layoutId: 1, name: "S1", type: "3_aspect", protectsBlockId: 1, aspect: "red", x: 50, y: 50, rotation: 0, autoClear: true, dccAddress: null, createdAt: new Date(), updatedAt: new Date() },
   ]),
   updateSignal: vi.fn().mockResolvedValue(undefined),
   deleteSignal: vi.fn().mockResolvedValue(undefined),
   createPoint: vi.fn().mockResolvedValue(undefined),
+  getPointById: vi.fn().mockResolvedValue({ id: 1, layoutId: 1 }),
   getPointsByLayoutId: vi.fn().mockResolvedValue([
     { id: 1, layoutId: 1, name: "P1", position: "normal", x: 200, y: 200, rotation: 0, dccAddress: 1, gpioPin: null, locked: false, createdAt: new Date(), updatedAt: new Date() },
   ]),
@@ -53,11 +56,14 @@ vi.mock("./db", () => ({
   updateRoute: vi.fn().mockResolvedValue(undefined),
   deleteRoute: vi.fn().mockResolvedValue(undefined),
   createLoco: vi.fn().mockResolvedValue(undefined),
+  getLocoById: vi.fn().mockResolvedValue({ id: 1, layoutId: 1, direction: "forward" }),
   getLocosByLayoutId: vi.fn().mockResolvedValue([
     { id: 1, layoutId: 1, name: "Class 66", dccAddress: 3, dcBlockId: null, mode: "dcc", maxSpeed: 128, currentSpeed: 0, direction: "forward", currentBlockId: null, manufacturer: "Dapol", model: "N Gauge", imageUrl: null, functions: null, notes: null, createdAt: new Date(), updatedAt: new Date() },
   ]),
   updateLoco: vi.fn().mockResolvedValue(undefined),
   deleteLoco: vi.fn().mockResolvedValue(undefined),
+  setLocomotiveCommandedState: vi.fn().mockResolvedValue(undefined),
+  stopAllLocomotives: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("./_core/notification", () => ({
@@ -107,6 +113,10 @@ function createPublicContext(): TrpcContext {
     } as unknown as TrpcContext["res"],
   };
 }
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 describe("layouts", () => {
   it("lists layouts for authenticated user", async () => {
@@ -387,8 +397,8 @@ describe("route reservation", () => {
     (getRouteById as any).mockResolvedValueOnce({
       id: 1, layoutId: 1, name: "Platform 1", reservedBlocks: [1, 2], state: "unset",
     });
-    (getBlockById as any).mockResolvedValueOnce({ id: 1, name: "Block A", state: "clear" });
-    (getBlockById as any).mockResolvedValueOnce({ id: 2, name: "Block B", state: "clear" });
+    (getBlockById as any).mockResolvedValueOnce({ id: 1, layoutId: 1, name: "Block A", state: "clear" });
+    (getBlockById as any).mockResolvedValueOnce({ id: 2, layoutId: 1, name: "Block B", state: "clear" });
 
     const caller = appRouter.createCaller(createAuthContext());
     const result = await caller.routes.setRoute({ id: 1 });
@@ -403,7 +413,7 @@ describe("route reservation", () => {
     (getRouteById as any).mockResolvedValueOnce({
       id: 1, layoutId: 1, name: "Platform 1", reservedBlocks: [1], state: "unset",
     });
-    (getBlockById as any).mockResolvedValueOnce({ id: 1, name: "Block A", state: "occupied" });
+    (getBlockById as any).mockResolvedValueOnce({ id: 1, layoutId: 1, name: "Block A", state: "occupied" });
 
     const caller = appRouter.createCaller(createAuthContext());
     await expect(caller.routes.setRoute({ id: 1 })).rejects.toThrow(/occupied/);
@@ -414,7 +424,7 @@ describe("route reservation", () => {
     (getRouteById as any).mockResolvedValueOnce({
       id: 1, layoutId: 1, name: "Platform 1", reservedBlocks: [1], state: "unset",
     });
-    (getBlockById as any).mockResolvedValueOnce({ id: 1, name: "Block A", state: "reserved" });
+    (getBlockById as any).mockResolvedValueOnce({ id: 1, layoutId: 1, name: "Block A", state: "reserved" });
 
     const caller = appRouter.createCaller(createAuthContext());
     await expect(caller.routes.setRoute({ id: 1 })).rejects.toThrow(/already reserved/);
@@ -432,6 +442,109 @@ describe("route reservation", () => {
     expect(updateBlock).toHaveBeenCalledWith(1, { state: "clear" });
     expect(updateBlock).toHaveBeenCalledWith(2, { state: "clear" });
     expect(updateRoute).toHaveBeenCalledWith(1, { state: "unset" });
+  });
+});
+
+describe("cross-user authorization", () => {
+  async function denyNextLayoutLookup() {
+    const { getLayoutById } = await import("./db");
+    (getLayoutById as any).mockResolvedValueOnce(null);
+  }
+
+  const listCases: Array<[string, (caller: any) => Promise<unknown>]> = [
+    ["tracks", caller => caller.tracks.list({ layoutId: 2 })],
+    ["blocks", caller => caller.blocks.list({ layoutId: 2 })],
+    ["signals", caller => caller.signals.list({ layoutId: 2 })],
+    ["points", caller => caller.points.list({ layoutId: 2 })],
+    ["routes", caller => caller.routes.list({ layoutId: 2 })],
+    ["locomotives", caller => caller.locos.list({ layoutId: 2 })],
+  ];
+
+  it.each(listCases)("denies listing another user's %s", async (_name, invoke) => {
+    await denyNextLayoutLookup();
+    await expect(invoke(appRouter.createCaller(createAuthContext()))).rejects.toThrow(/Layout not found/);
+  });
+
+  const createCases: Array<[string, (caller: any) => Promise<unknown>]> = [
+    ["tracks", caller => caller.tracks.create({ layoutId: 2, type: "straight", x: 0, y: 0 })],
+    ["blocks", caller => caller.blocks.create({ layoutId: 2, name: "Foreign block" })],
+    ["signals", caller => caller.signals.create({ layoutId: 2, name: "Foreign signal", type: "2_aspect", x: 0, y: 0 })],
+    ["points", caller => caller.points.create({ layoutId: 2, name: "Foreign point", x: 0, y: 0 })],
+    ["routes", caller => caller.routes.create({ layoutId: 2, name: "Foreign route" })],
+    ["locomotives", caller => caller.locos.create({ layoutId: 2, name: "Foreign loco", mode: "dcc" })],
+  ];
+
+  it.each(createCases)("denies creating another user's %s", async (_name, invoke) => {
+    await denyNextLayoutLookup();
+    await expect(invoke(appRouter.createCaller(createAuthContext()))).rejects.toThrow(/Layout not found/);
+  });
+
+  const updateCases: Array<[string, (caller: any) => Promise<unknown>]> = [
+    ["track", caller => caller.tracks.update({ id: 1, x: 10 })],
+    ["block", caller => caller.blocks.update({ id: 1, name: "Changed" })],
+    ["signal", caller => caller.signals.update({ id: 1, name: "Changed" })],
+    ["point", caller => caller.points.update({ id: 1, name: "Changed" })],
+    ["route", caller => caller.routes.update({ id: 1, name: "Changed" })],
+    ["locomotive", caller => caller.locos.update({ id: 1, name: "Changed" })],
+  ];
+
+  it.each(updateCases)("denies updating another user's %s", async (_name, invoke) => {
+    await denyNextLayoutLookup();
+    await expect(invoke(appRouter.createCaller(createAuthContext()))).rejects.toThrow(/Layout not found/);
+  });
+
+  const deleteCases: Array<[string, (caller: any) => Promise<unknown>]> = [
+    ["track", caller => caller.tracks.delete({ id: 1 })],
+    ["block", caller => caller.blocks.delete({ id: 1 })],
+    ["signal", caller => caller.signals.delete({ id: 1 })],
+    ["point", caller => caller.points.delete({ id: 1 })],
+    ["route", caller => caller.routes.delete({ id: 1 })],
+    ["locomotive", caller => caller.locos.delete({ id: 1 })],
+  ];
+
+  it.each(deleteCases)("denies deleting another user's %s", async (_name, invoke) => {
+    await denyNextLayoutLookup();
+    await expect(invoke(appRouter.createCaller(createAuthContext()))).rejects.toThrow(/Layout not found/);
+  });
+
+  it("denies setting and unsetting another user's route", async () => {
+    const caller = appRouter.createCaller(createAuthContext());
+    await denyNextLayoutLookup();
+    await expect(caller.routes.setRoute({ id: 1 })).rejects.toThrow(/Layout not found/);
+    await denyNextLayoutLookup();
+    await expect(caller.routes.unsetRoute({ id: 1 })).rejects.toThrow(/Layout not found/);
+  });
+
+  it("denies changing another user's locomotive state", async () => {
+    await denyNextLayoutLookup();
+    await expect(appRouter.createCaller(createAuthContext()).locos.setSpeed({ id: 1, speed: 20 })).rejects.toThrow(/Layout not found/);
+  });
+
+  it("denies emergency stop against another user's layout", async () => {
+    await denyNextLayoutLookup();
+    await expect(appRouter.createCaller(createAuthContext()).locos.emergencyStop({ layoutId: 2 })).rejects.toThrow(/Layout not found/);
+  });
+
+  it("rejects a route requirement that belongs to a different owned layout", async () => {
+    const { getPointById, getLayoutById } = await import("./db");
+    (getPointById as any).mockResolvedValueOnce({ id: 22, layoutId: 2 });
+    (getLayoutById as any)
+      .mockResolvedValueOnce({ id: 1, userId: 1 })
+      .mockResolvedValueOnce({ id: 2, userId: 1 });
+    await expect(appRouter.createCaller(createAuthContext()).routes.create({
+      layoutId: 1, name: "Invalid cross-layout route", pointSequence: [{ pointId: 22, position: "normal" }],
+    })).rejects.toThrow(/belongs to another layout/);
+  });
+
+  it("rejects a signal protecting a block from another layout", async () => {
+    const { getBlockById, getLayoutById } = await import("./db");
+    (getBlockById as any).mockResolvedValueOnce({ id: 22, layoutId: 2 });
+    (getLayoutById as any)
+      .mockResolvedValueOnce({ id: 1, userId: 1 })
+      .mockResolvedValueOnce({ id: 2, userId: 1 });
+    await expect(appRouter.createCaller(createAuthContext()).signals.create({
+      layoutId: 1, name: "Invalid signal", type: "2_aspect", x: 0, y: 0, protectsBlockId: 22,
+    })).rejects.toThrow(/belongs to another layout/);
   });
 });
 
