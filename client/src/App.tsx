@@ -5,6 +5,7 @@ import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
+import CorporateHome from "./pages/CorporateHome";
 import AppDashboard from "./pages/app/AppDashboard";
 import LayoutEditor from "./pages/app/LayoutEditor";
 import LocoRoster from "./pages/app/LocoRoster";
@@ -18,7 +19,8 @@ import PhysicalLayoutSetup from "./pages/app/PhysicalLayoutSetup";
 function Router() {
   return (
     <Switch>
-      <Route path={"/"} component={Home} />
+      <Route path={"/"} component={CorporateHome} />
+      <Route path={"/railway"} component={Home} />
       <Route path={"/app"} component={AppDashboard} />
       <Route path={"/app/layout/:id"} component={LayoutEditor} />
       <Route
